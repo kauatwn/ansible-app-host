@@ -122,7 +122,69 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin
 
 *(Para hosts ARM64, como VMs no Apple Silicon via OrbStack, use `GOARCH=arm64`).*
 
-### 2. Executar a Suíte de Testes (Molecule)
+### 2. Provisionar um Servidor Linux (VM / Bare-Metal)
+
+Configure o inventário local (`hosts.ini`) a partir do modelo e execute o provisionamento:
+
+```bash
+cd ansible
+cp inventory/hosts.example.ini inventory/hosts.ini
+# Edite inventory/hosts.ini informando o IP/hostname e o usuário SSH com sudo do servidor alvo
+
+# 1. Instalar as coleções necessárias do Ansible Galaxy
+ansible-galaxy collection install -r requirements.yml
+
+# 2. Validar conectividade SSH com o servidor alvo
+ansible -i inventory/hosts.ini web -u <username> -m ansible.builtin.ping
+
+# 3. Primeiro provisionamento (usa o usuário inicial da VM antes de criar o 'sysadmin')
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml -e "ansible_user=<username>"
+
+# 4. Execuções seguintes (já conectando como 'sysadmin' e validando idempotência)
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml --check --diff
+
+# 5. Provisionamento final (após validar idempotência)
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml
+```
+
+### 3. Validar o Pós-Provisionamento
+
+Conectado ao servidor provisionado, valide os serviços de sistema, o perímetro de rede, as políticas SELinux e o *sandboxing* da aplicação:
+
+```bash
+# 1. Conferir o status dos serviços gerenciados e as portas liberadas no firewall
+systemctl status sshd firewalld api caddy --no-pager
+sudo firewall-cmd --list-all
+
+# 2. Confirmar que o Caddy escuta na porta 80 e a API está restrita ao loopback (127.0.0.1:8080)
+sudo ss -tulpn | grep -E ':80\b|:8080\b'
+
+# 3. Validar contexto e booleano SELinux (em distribuições RedHat/Fedora)
+ls -Z /usr/local/bin/api
+getsebool httpd_can_network_connect
+
+# 4. Auditar as diretivas de sandboxing aplicadas à unit da aplicação
+sudo systemd-analyze security api.service
+```
+
+A partir da sua máquina local (fora do servidor), valide o acesso pela borda HTTP (`:80`) e o bloqueio externo da porta interna da API (`:8080`):
+
+```bash
+curl -i http://<IP_OU_HOSTNAME_DO_SERVIDOR>/
+curl -I --connect-timeout 3 http://<IP_OU_HOSTNAME_DO_SERVIDOR>:8080/
+```
+
+As verificações esperadas são resumidas na tabela abaixo:
+
+| Verificação | Resultado Esperado |
+| --- | --- |
+| **Serviços e Perímetro (`firewalld`)** | `sshd`, `firewalld`, `api` e `caddy` ativos; apenas `ssh` (`22`) e `http` (`80`) liberados |
+| **Isolamento de Rede (`ss` & `:8080`)** | Binário `api` vinculado apenas a `127.0.0.1:8080` e conexão recusada externamente na `:8080` |
+| **SELinux (`RedHat` / `Fedora`)** | `/usr/local/bin/api` rotulado como `bin_t` e `httpd_can_network_connect --> on` |
+| **Endpoint HTTP (`:80`)** | Status `200 OK`, cabeçalho `Via: 1.1 Caddy` e payload JSON retornado pela API |
+| **Sandboxing (`systemd-analyze`)** | Diretivas de isolamento ativas (`ProtectSystem=strict`, `NoNewPrivileges`, etc.) |
+
+### 4. Executar a Suíte de Testes (Molecule)
 
 Para validar o playbook e as roles em containers efêmeros com `systemd`, execute:
 
@@ -131,57 +193,10 @@ cd ansible
 molecule test
 ```
 
-### 3. Provisionar um Servidor Linux (VM / Bare-Metal)
+A etapa `verify` audita automaticamente em ambas as distribuições:
 
-Configure o inventário local (`hosts.ini`) a partir do modelo e execute a sequência de pré-validação antes de aplicar alterações no host:
-
-```bash
-cd ansible
-cp inventory/hosts.example.ini inventory/hosts.ini
-# Edite inventory/hosts.ini informando o IP/hostname e o usuário SSH com sudo do servidor alvo
-```
-
-Caso a VM utilize um usuário padrão diferente do configurado no inventário na primeira execução, sobrescreva via `-e "ansible_user=<user>"`.
-
-```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml -e "ansible_user=<user>"
-```
-
-Após configurar o inventário, execute os comandos abaixo para provisionar o servidor:
-
-```bash
-# 1. Instalar as coleções necessárias do Ansible Galaxy
-ansible-galaxy collection install -r requirements.yml
-
-# 2. Validar conectividade SSH com o servidor alvo
-ansible -i inventory/hosts.ini web -m ansible.builtin.ping
-
-# 3. Simular alterações em modo dry-run antes de aplicar
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml --check --diff
-
-# 4. Executar o provisionamento completo
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml
-```
-
-### 4. Validar o Servidor Pós-Provisionamento
-
-Após a execução do playbook, valide o estado dos serviços, a resposta HTTP pelo proxy reverso e o isolamento da unit:
-
-```bash
-# Conferir o status e habilitação no boot dos serviços gerenciados
-systemctl status api caddy firewalld
-
-# Validar o fluxo completo através do proxy reverso (porta 80)
-curl -i http://<IP_OU_HOSTNAME_DO_SERVIDOR>/
-
-# Auditar as diretivas de sandboxing aplicadas à unit da aplicação
-sudo systemd-analyze security api.service
-```
-
-As verificações esperadas são resumidas na tabela abaixo:
-
-| Verificação | Resultado Esperado |
-| --- | --- |
-| **Serviços (`systemctl status`)** | Units `api`, `caddy` e `firewalld` como `active (running)` e `enabled` |
-| **Endpoint HTTP (`:80`)** | Status `200 OK` e payload JSON retornado pela API via Caddy |
-| **Sandboxing (`systemd-analyze`)** | Diretivas de isolamento ativas (`ProtectSystem=strict`, `NoNewPrivileges`, etc.) |
+1. Diretivas `PermitRootLogin no` e `PasswordAuthentication no` ativas em `/etc/ssh/sshd_config.d/00-hardening.conf`.
+2. Regras do `firewalld` permitindo apenas `ssh` e `http`.
+3. Serviços de sistema `api.service` e `caddy.service` com `ActiveState=active` e `UnitFileState=enabled`.
+4. Binário `/usr/local/bin/api` restrito à interface de loopback (`127.0.0.1:8080`), sem exposição externa na porta `8080`.
+5. Resposta `HTTP 200 OK` na porta `80` através do proxy reverso Caddy.
