@@ -30,6 +30,8 @@ ansible:
       roles_path: ${MOLECULE_PROJECT_DIRECTORY}/roles
       # Silencia avisos de descoberta do Python nos containers gerenciados
       interpreter_python: auto_silent
+      # Envia módulos via stdin sem gravar arquivos temporários em /tmp (evita erro de ACL ao usar become_user)
+      pipelining: true
 
 # Sequência completa de execução do cenário de teste para garantir qualidade e idempotência
 scenario:
