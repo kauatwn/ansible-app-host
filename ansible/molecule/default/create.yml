@@ -1,40 +1,29 @@
 ---
 # Fase 'create': Constrói as imagens multi-distro com suporte a systemd e inicializa os containers efêmeros
+# Lê os hosts e metadados de imagem diretamente do inventário nativo (groups['web'])
 - name: Create ephemeral multi-distro containers with systemd
   hosts: localhost
   connection: local
   gather_facts: false
 
-  vars:
-    # Matriz de containers de teste construídos e provisionados em paralelo
-    molecule_test_platforms:
-      - name: fedora-test
-        image: molecule-fedora-systemd
-        tag: "44"
-        dockerfile: Dockerfile
-      - name: debian-test
-        image: molecule-debian-systemd
-        tag: "13"
-        dockerfile: Dockerfile.debian
-
   tasks:
-    # Constrói as imagens Docker localmente com base nos Dockerfiles do cenário de teste
+    # Constrói as imagens Docker localmente com base nos Dockerfiles definidos nas host_vars do inventário
     - name: Build test images with systemd installed
       community.docker.docker_image:
-        name: "{{ item.image }}"
-        tag: "{{ item.tag }}"
+        name: "{{ hostvars[item].test_image }}"
+        tag: "{{ hostvars[item].test_tag }}"
         source: build
         build:
           path: "{{ playbook_dir }}"
-          dockerfile: "{{ item.dockerfile }}"
+          dockerfile: "{{ hostvars[item].test_dockerfile }}"
         state: present
-      loop: "{{ molecule_test_platforms }}"
+      loop: "{{ groups['web'] }}"
 
     # Inicia cada container com privilégios de kernel e montagens de cgroup necessárias para o systemd
     - name: Start test containers with systemd init
       community.docker.docker_container:
-        name: "{{ item.name }}"
-        image: "{{ item.image }}:{{ item.tag }}"
+        name: "{{ item }}"
+        image: "{{ hostvars[item].test_image }}:{{ hostvars[item].test_tag }}"
         state: started
         # Trade-off consciente para testes: privileged: true é necessário aqui porque o systemd precisa
         # gerenciar cgroups e o firewalld precisa manipular regras de rede do kernel (nftables).
@@ -54,28 +43,4 @@
         # Sinal RTMIN+3 instrui o systemd a efetuar desligamento gracioso (halt/poweroff)
         stop_signal: SIGRTMIN+3
         recreate: false
-      loop: "{{ molecule_test_platforms }}"
-
-    # Registra todas as instâncias no formato esperado pelo driver delegated do Molecule
-    - name: Populate instance config
-      ansible.builtin.set_fact:
-        instance_conf: >-
-          {{
-            (instance_conf | default([])) + [{
-              'instance': item.name,
-              'address': item.name,
-              'user': 'ansible',
-              'port': 22,
-              'connection': 'community.docker.docker'
-            }]
-          }}
-      loop: "{{ molecule_test_platforms }}"
-
-    # Grava o arquivo de estado de instâncias gerenciadas do Molecule (molecule_instance_config)
-    - name: Dump instance config
-      ansible.builtin.copy:
-        content: |
-          # Molecule managed
-          {{ instance_conf | to_yaml }}
-        dest: "{{ molecule_instance_config }}"
-        mode: "0600"
+      loop: "{{ groups['web'] }}"
