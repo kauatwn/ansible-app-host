@@ -1,41 +1,22 @@
 ---
 # Configuração do cenário de testes 'default' do Molecule adotando o padrão Ansible-native
-# O Molecule utiliza playbooks Ansible para gerenciar todo o ciclo de vida do ambiente de teste
+# O Molecule delega inventário e execução diretamente ao ansible-playbook para gerenciar todo o ciclo de vida
 
 # Gerenciamento de dependências via Ansible Galaxy
 dependency:
   name: galaxy
   options:
-    # Reutiliza os manifestos oficiais de requisitos do projeto (coleções e roles)
-    role-file: ${MOLECULE_PROJECT_DIRECTORY}/requirements.yml
+    # Reutiliza o manifesto oficial de requisitos do projeto (coleções e roles)
     requirements-file: ${MOLECULE_PROJECT_DIRECTORY}/requirements.yml
 
-# Driver 'default' (delegated): o próprio Ansible executa o provisionamento e ciclo de vida
-driver:
-  name: default
-  options:
-    # managed: true delega ao Molecule o rastreamento das instâncias criadas via molecule_instance_config
-    managed: true
-    # Opções padrão de conexão para os hosts criados
-    ansible_connection_options:
-      ansible_connection: community.docker.docker
-
-# Plataformas de teste: define as instâncias lógicas multi-distro e seus grupos no inventário
-platforms:
-  - name: fedora-test # Instância principal (família RedHat: Fedora 44)
-    groups:
-      - web # Vincula ao grupo [web] definido no playbook de produção site.yml
-
-  - name: debian-test # Segunda plataforma validada (família Debian: Debian 13 Trixie)
-    groups:
-      - web # Vincula ao mesmo grupo [web] para validar o playbook agnóstico nas duas famílias
-
-# Provisionador Ansible: executa os playbooks correspondentes a cada fase do ciclo de vida
-provisioner:
-  name: ansible
-  # Injeta as opções de conexão em nível de provisionador para acesso direto via Docker socket
-  connection_options:
-    ansible_connection: community.docker.docker
+# Configuração nativa do Ansible: substitui driver, platforms e provisioner legados
+ansible:
+  executor:
+    backend: ansible-playbook
+    args:
+      ansible_playbook:
+        # Aponta explicitamente para o inventário nativo contendo os hosts de teste e group_vars
+        - --inventory=${MOLECULE_PROJECT_DIRECTORY}/inventory/
   playbooks:
     create: create.yml # Criação das imagens e inicialização dos containers Docker
     prepare: prepare.yml # Preparação de chaves SSH e espera pelo boot do systemd
@@ -43,24 +24,12 @@ provisioner:
     verify: verify.yml # Asserções de conformidade de serviços, hardening e HTTP
     cleanup: cleanup.yml # Limpeza de arquivos temporários e resíduos
     destroy: destroy.yml # Parada e remoção definitiva dos containers de teste
-  config_options:
+  cfg:
     defaults:
       # Caminho das roles do projeto para resolução correta durante a execução
       roles_path: ${MOLECULE_PROJECT_DIRECTORY}/roles
       # Silencia avisos de descoberta do Python nos containers gerenciados
       interpreter_python: auto_silent
-  inventory:
-    group_vars:
-      web:
-        # Força o conector Docker como usuário não-privilegiado em todas as instâncias para validar become: true
-        ansible_connection: community.docker.docker
-        ansible_user: ansible
-        # Caminho absoluto para o binário Go compilado na máquina de controle
-        app_binary_src: "${MOLECULE_PROJECT_DIRECTORY}/../bin/api"
-
-# Verificador declarativo baseado em playbooks e asserções nativas do Ansible
-verifier:
-  name: ansible
 
 # Sequência completa de execução do cenário de teste para garantir qualidade e idempotência
 scenario:
