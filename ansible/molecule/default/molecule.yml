@@ -15,8 +15,8 @@ ansible:
     backend: ansible-playbook
     args:
       ansible_playbook:
-        # Aponta explicitamente para o inventário nativo contendo os hosts de teste e group_vars
-        - --inventory=${MOLECULE_PROJECT_DIRECTORY}/inventory/
+        # Aponta explicitamente para o inventário isolado do cenário de testes
+        - --inventory=${MOLECULE_SCENARIO_DIRECTORY}/inventory/
   playbooks:
     create: create.yml # Criação das imagens e inicialização dos containers Docker
     prepare: prepare.yml # Preparação de chaves SSH e espera pelo boot do systemd
