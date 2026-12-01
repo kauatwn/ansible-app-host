@@ -1,0 +1,10 @@
+---
+# Variáveis de grupo aplicadas a todas as instâncias de teste pertencentes ao grupo [web]
+
+# Força o conector Docker como usuário não-privilegiado em todas as instâncias para validar become: true sem SSH
+ansible_connection: community.docker.docker
+ansible_user: ansible
+
+# Caminho absoluto para o binário Go compilado na máquina de controle
+# Utiliza lookup('env') porque o Ansible lê group_vars diretamente, sem pré-processamento de variáveis do Molecule
+app_binary_src: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') }}/../bin/api"
