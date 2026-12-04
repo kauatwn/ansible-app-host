@@ -11,7 +11,7 @@
   when: ansible_facts['os_family'] == 'Debian'
 
 # Instala pacotes essenciais para comunicação segura, controle de firewall e suporte do SO
-- name: Ensure SSH server, firewalld, and OS support packages are installed
+- name: Ensure SSH server, firewall, and OS support packages are installed
   ansible.builtin.package:
     name: "{{ security_packages }}"
     state: present
@@ -59,7 +59,7 @@
   notify: Restart ssh service # Reinicia o serviço SSH apenas se o arquivo foi criado ou modificado
 
 # Garante que os serviços de acesso e firewall estejam ativos e configurados para iniciar no boot
-- name: Ensure SSH and firewalld services are enabled and running
+- name: Ensure SSH and firewall services are enabled and running
   ansible.builtin.systemd:
     name: "{{ item }}"
     enabled: true # Inicia o serviço automaticamente no boot do sistema operacional
@@ -68,7 +68,7 @@
     - "{{ security_ssh_service }}"
     - "{{ security_firewall_service }}"
 
-# Configura a política do firewalld, bloqueando portas não explicitamente autorizadas
+# Configura a política do firewalld em sistemas RedHat/Fedora, bloqueando portas não autorizadas
 - name: Allow required services in firewalld
   ansible.posix.firewalld:
     service: "{{ item }}"
@@ -76,3 +76,21 @@
     immediate: true # Aplica a regra imediatamente em tempo de execução sem exigir reload manual
     state: enabled
   loop: "{{ security_allowed_firewall_services }}"
+  when: ansible_facts['os_family'] == 'RedHat'
+
+# Libera os serviços autorizados (ssh e http) no UFW antes de ativar o bloqueio padrão
+- name: Allow required services in UFW
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}" # O módulo resolve nomes de /etc/services (ssh -> 22, http -> 80)
+    proto: tcp
+  loop: "{{ security_allowed_firewall_services }}"
+  when: ansible_facts['os_family'] == 'Debian'
+
+# Ativa o UFW em sistemas Debian/Ubuntu com política padrão de bloqueio para tráfego de entrada
+- name: Enable UFW with default deny incoming policy
+  community.general.ufw:
+    state: enabled # Ativa o firewall e persiste ENABLED=yes em /etc/ufw/ufw.conf
+    policy: deny # Bloqueia todo tráfego de entrada que não corresponda às regras liberadas
+    direction: incoming
+  when: ansible_facts['os_family'] == 'Debian'

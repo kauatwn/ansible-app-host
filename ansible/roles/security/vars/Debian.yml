@@ -7,11 +7,10 @@ security_admin_group: sudo
 # Nome do daemon SSH no Debian/Ubuntu
 security_ssh_service: ssh
 
-# Nome do daemon de firewall
-security_firewall_service: firewalld
+# Nome do daemon de firewall nativo da família Debian
+security_firewall_service: ufw
 
 # Pacotes essenciais para comunicação segura e controle de firewall
 security_packages:
   - openssh-server # Servidor SSH para conexões e administração remota
-  - firewalld # Daemon dinâmico para gerenciamento de regras de firewall e zonas de rede
-  - python3-firewall # Bindings Python necessários para o módulo ansible.posix.firewalld
+  - ufw # Uncomplicated Firewall: interface simplificada para gerenciamento de netfilter/iptables

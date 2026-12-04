@@ -16,18 +16,34 @@
       ansible.builtin.service_facts:
 
     # Valida defensivamente se cada unit existe e se está ativa e habilitada no boot
-    - name: Assert SSH, firewalld, api, and caddy are running and enabled
+    - name: Assert SSH, firewall, api, and caddy are running and enabled
       ansible.builtin.assert:
         that:
           - (item ~ '.service') in ansible_facts.services # Garante que a unit foi registrada no systemd
           - ansible_facts.services[item ~ '.service'].state == 'running' # Serviço em execução
           - ansible_facts.services[item ~ '.service'].status == 'enabled' # Habilitado para iniciar no boot
         fail_msg: "Service {{ item }} is missing, not running, or not enabled on boot"
-      loop:
-        - "{{ 'sshd' if ansible_facts['os_family'] == 'RedHat' else 'ssh' }}" # Nome do daemon SSH varia por família de SO
-        - firewalld # Daemon de gerenciamento de firewall
-        - api # Serviço systemd da aplicação Go
-        - caddy # Servidor web e reverse proxy
+      loop: "{{ (['sshd', 'firewalld'] if ansible_facts['os_family'] == 'RedHat' else ['ssh']) + ['api', 'caddy'] }}"
+
+    # Coleta o status detalhado do UFW em sistemas Debian/Ubuntu para auditar as regras aplicadas
+    - name: Check UFW status and active rules on Debian
+      ansible.builtin.command:
+        cmd: ufw status
+      register: ufw_status
+      changed_when: false
+      when: ansible_facts['os_family'] == 'Debian'
+
+    # Garante que o UFW está habilitado no boot, ativo e permite apenas as portas TCP 22 (SSH) e 80 (HTTP)
+    - name: Assert UFW is enabled, active, and allows SSH and HTTP
+      ansible.builtin.assert:
+        that:
+          - "'ufw.service' in ansible_facts.services"
+          - "ansible_facts.services['ufw.service'].status == 'enabled'"
+          - "'Status: active' in ufw_status.stdout"
+          - "'22/tcp' in ufw_status.stdout"
+          - "'80/tcp' in ufw_status.stdout"
+        fail_msg: "UFW is not enabled on boot, inactive, or missing required allow rules (22/tcp, 80/tcp)"
+      when: ansible_facts['os_family'] == 'Debian'
 
     # Lê o arquivo drop-in de configuração do daemon SSH para auditar o hardening
     - name: Read SSH hardening drop-in file
