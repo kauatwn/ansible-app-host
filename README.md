@@ -133,21 +133,24 @@ Configure o inventário local (`hosts.ini`) a partir do modelo e execute o provi
 ```bash
 cd ansible
 cp inventory/hosts.example.ini inventory/hosts.ini
-# Edite inventory/hosts.ini informando o IP/hostname e o usuário SSH com sudo do servidor alvo
+# Edite inventory/hosts.ini informando o IP/hostname e a chave privada SSH (mantenha ansible_user=sysadmin)
 
 # 1. Instalar as coleções necessárias do Ansible Galaxy
 ansible-galaxy collection install -r requirements.yml
 
-# 2. Validar conectividade SSH com o servidor alvo
-ansible -i inventory/hosts.ini web -u <username> -m ansible.builtin.ping
+# 2. Validar conectividade SSH inicial (via raw, antes do bootstrap)
+ansible -i inventory/hosts.ini web -e "ansible_user=<username>" -m ansible.builtin.raw -a "uname -a"
 
 # 3. Primeiro provisionamento (usa o usuário inicial da VM antes de criar o 'sysadmin')
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml -e "ansible_user=<username>"
 
-# 4. Execuções seguintes (já conectando como 'sysadmin' e validando idempotência)
+# 4. Validar conectividade e interpretador Python com o usuário administrativo ('sysadmin')
+ansible -i inventory/hosts.ini web -m ansible.builtin.ping
+
+# 5. Execuções seguintes (já conectando como 'sysadmin' e validando idempotência)
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml --check --diff
 
-# 5. Provisionamento final (após validar idempotência)
+# 6. Provisionamento final (após validar idempotência)
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml
 ```
 
