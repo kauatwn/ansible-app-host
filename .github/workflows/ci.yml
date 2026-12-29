@@ -159,21 +159,9 @@ jobs:
 
       - name: "Diagnostics on Failure"
         if: failure()
-        run: |
-          echo "=== Running Containers ==="
-          docker ps -a
-          for container in fedora-test debian-test; do
-            if docker ps -a --format '{{.Names}}' | grep -q "^${container}$"; then
-              ssh_unit="sshd"
-              [[ "$container" == "debian-test" ]] && ssh_unit="ssh"
-              echo "=== [${container}] Systemd Units Status ==="
-              docker exec "$container" systemctl status api caddy "$ssh_unit" firewalld --no-pager || true
-              echo "=== [${container}] API & Caddy Journal Logs ==="
-              docker exec "$container" journalctl -u api -u caddy -n 50 --no-pager || true
-            fi
-          done
+        run: bash ansible/molecule/diagnostics.sh
 
       - name: "Destroy Ephemeral Test Containers"
         if: always()
         working-directory: ansible
-        run: molecule destroy || true
+        run: molecule destroy
