@@ -1,0 +1,46 @@
+---
+# Playbook base que prepara o interpretador Python e aplica o hardening inicial em todas as VMs
+- name: Provision base Python interpreter and security baseline
+  hosts: all # Aplica a preparação base em todos os hosts do inventário
+  become: true # Executa todas as tarefas com privilégios de superusuário (sudo / root)
+  # Desativa a coleta inicial de facts pois sistemas operacionais minimalistas podem não ter Python instalado
+  gather_facts: false
+
+  pre_tasks:
+    # Executa comandos shell puros via SSH/Docker (módulo raw não requer Python no host remoto) para garantir a presença do Python 3
+    # Detecta dnf (Fedora/RHEL) ou apt-get (Debian/Ubuntu) pois ansible_facts ainda não foi coletado nesta etapa
+    - name: Bootstrap Python 3 on minimal VM
+      ansible.builtin.raw: |
+        # Encerra imediatamente se o Python 3 já estiver disponível no host
+        if command -v python3 >/dev/null 2>&1; then
+          echo BOOTSTRAP_PYTHON_PRESENT
+          exit 0
+        fi
+
+        # Família RedHat (Fedora / RHEL)
+        if command -v dnf >/dev/null 2>&1; then
+          dnf install -y python3 python3-libdnf5 || dnf install -y python3 || exit 1
+          echo BOOTSTRAP_PYTHON_INSTALLED
+          exit 0
+        fi
+
+        # Família Debian (Debian / Ubuntu)
+        if command -v apt-get >/dev/null 2>&1; then
+          apt-get update && apt-get install -y python3 || exit 1
+          echo BOOTSTRAP_PYTHON_INSTALLED
+          exit 0
+        fi
+
+        # Falha explícita caso nenhum gerenciador suportado seja encontrado
+        echo "Unsupported package manager: neither dnf nor apt-get found" >&2
+        exit 1
+      register: python_bootstrap # Armazena o stdout para avaliar se houve alteração no host
+      changed_when: "'BOOTSTRAP_PYTHON_INSTALLED' in python_bootstrap.stdout" # Idempotência: marca como changed apenas na primeira instalação
+
+    # Coleta facts do host (SO, interfaces de rede, SELinux) agora que o interpretador Python está disponível
+    - name: Gather system facts after Python bootstrap
+      ansible.builtin.setup:
+
+  # Execução da role comum responsável pelo endurecimento base do servidor
+  roles:
+    - role: security # 1. Hardening do SSH, criação de usuário administrativo e regras base de firewall
