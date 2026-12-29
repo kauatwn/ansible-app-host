@@ -1,0 +1,10 @@
+---
+# Playbook dedicado aos servidores de aplicação web (API Go nativa via systemd e proxy reverso Caddy)
+- name: Provision web application stack and reverse proxy
+  hosts: web # Aplica o deploy da aplicação e do proxy reverso apenas aos servidores do grupo [web]
+  become: true # Necessário para gerenciar units do systemd, contextos SELinux e pacotes do sistema
+
+  # Execução sequencial das roles específicas da camada de aplicação
+  roles:
+    - role: app # 1. Criação de usuário isolado, deploy do binário Go e configuração do systemd sandbox
+    - role: proxy # 2. Instalação e configuração do Caddy como reverse proxy na porta 80
